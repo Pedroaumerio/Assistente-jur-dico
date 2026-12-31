@@ -11,3 +11,6 @@ wheels/
 
 # Contratos baixados (podem ter dados pessoais)
 data/raw/
+
+# Banco vetorial (guarda o texto dos contratos; recriado pelo indexar.py)
+data/chroma/

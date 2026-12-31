@@ -1,0 +1,74 @@
+"""Indexação: transforma cada pedaço em números e guarda no banco vetorial."""
+
+import csv
+import time
+from pathlib import Path
+
+import chromadb
+import ollama
+
+from juridico_rag.chunking import por_clausula
+from juridico_rag.ingestao import ler_pdf
+
+MODELO = "bge-m3"
+PASTA_BANCO = "data/chroma"
+COLECAO = "contratos"
+LOTE = 32  # pedaços enviados ao modelo de cada vez
+
+# Contratos que o verificar.py apontou e que, olhando o PDF, ainda não dá para usar.
+FORA_DA_BASE = {
+    "angra_231_2024.pdf": "escaneado, sem texto",
+    "ceara_1356498_2025.pdf": "escaneado, sem texto",
+    "guarulhos_000705_2026.pdf": "texto cortado na margem",
+    "itabira_81_2026.pdf": "OCR com falhas",
+    "paco_lumiar_80_2025.pdf": "OCR com falhas",
+    "pocone_58_2025.pdf": "OCR ilegível",
+}
+
+
+def gerar_embeddings(textos: list[str]) -> list[list[float]]:
+    """Usado nos contratos e na pergunta: os dois precisam estar no mesmo 'mapa'."""
+    return ollama.embed(model=MODELO, input=textos).embeddings
+
+
+def abrir_banco() -> chromadb.ClientAPI:
+    # Sem telemetria: nada sobre o uso do banco sai do computador.
+    return chromadb.PersistentClient(
+        PASTA_BANCO, settings=chromadb.Settings(anonymized_telemetry=False)
+    )
+
+
+def carregar_chunks() -> list[dict]:
+    with open("data/contratos.csv", encoding="utf-8") as arquivo:
+        contratos = [c for c in csv.DictReader(arquivo) if c["arquivo"] not in FORA_DA_BASE]
+    return [
+        {**chunk, "orgao": contrato["orgao"]}
+        for contrato in contratos
+        for chunk in por_clausula(contrato["arquivo"], ler_pdf(Path("data/raw", contrato["arquivo"])))
+    ]
+
+
+def indexar() -> int:
+    chunks = carregar_chunks()
+    vetores = []
+    for inicio in range(0, len(chunks), LOTE):
+        vetores += gerar_embeddings([c["texto"] for c in chunks[inicio : inicio + LOTE]])
+
+    # Recria a coleção do zero, para não sobrar pedaço de uma versão antiga.
+    banco = abrir_banco()
+    if COLECAO in [c.name for c in banco.list_collections()]:
+        banco.delete_collection(COLECAO)
+    colecao = banco.create_collection(COLECAO, configuration={"hnsw": {"space": "cosine"}})
+    colecao.add(
+        ids=[f"{c['contrato']}#{i}" for i, c in enumerate(chunks)],
+        embeddings=vetores,
+        documents=[c["texto"] for c in chunks],
+        metadatas=[{k: v for k, v in c.items() if k != "texto"} for c in chunks],
+    )
+    return colecao.count()
+
+
+if __name__ == "__main__":
+    inicio = time.perf_counter()
+    total = indexar()
+    print(f"{total} pedaços guardados em {time.perf_counter() - inicio:.0f} s")
