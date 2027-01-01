@@ -69,6 +69,8 @@ def avaliar_resposta(gold: list[dict]) -> None:
             "pergunta": item["pergunta"],
             "gabarito": item["resposta"],
             "resposta": r["resposta"],
+            # O que ele escreveu antes da conferência, quando ela barrou a resposta.
+            "barrada": r["rascunho"] if r["rascunho"] != r["resposta"] else None,
             "recusou": NAO_ENCONTREI in r["resposta"],
             "busca_achou": posicao_completa(item, r["trechos"]) is not None if item["fontes"] else None,
             "citou_certo": posicao_completa(item, [t for _, t in r["fontes"]]) is not None
