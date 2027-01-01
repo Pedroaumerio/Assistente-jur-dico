@@ -7,6 +7,7 @@ import re
 import ollama
 
 from juridico_rag.buscar import buscar
+from juridico_rag.numeros import numeros_sem_origem
 
 MODELO = "qwen3:8b"
 NAO_ENCONTREI = "Não encontrei essa informação nos contratos."
@@ -85,14 +86,37 @@ def conferir(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> bo
     return ficha["mesmo_assunto"] and ficha["sustentada"]
 
 
+def numeros_inventados(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> list[str]:
+    return numeros_sem_origem(resposta, pergunta, [t["texto"] for _, t in fontes])
+
+
+def pedir_correcao(prompt: str, resposta: str, errados: list[str]) -> str:
+    """Devolve a resposta ao modelo, dizendo quais números não estão no contrato."""
+    aviso = (
+        f"{prompt}\n\nSUA RESPOSTA ANTERIOR: {resposta}\n\n"
+        f"ERRO: estes números não estão nos trechos que você citou: {'; '.join(errados)}.\n"
+        "Escreva a resposta de novo, só com números que estão nos trechos citados. Não comente o erro."
+    )
+    return perguntar_ao_modelo(INSTRUCOES, aviso)
+
+
 def responder(pergunta: str, contrato: str | None = None, quantos: int = 5) -> dict:
     trechos = buscar(pergunta, quantos, contrato)
-    rascunho = perguntar_ao_modelo(INSTRUCOES, montar_prompt(pergunta, trechos))
-    fontes = fontes_citadas(rascunho, trechos)
+    prompt = montar_prompt(pergunta, trechos)
+    rascunho = resposta = perguntar_ao_modelo(INSTRUCOES, prompt)
+    fontes = fontes_citadas(resposta, trechos)
+
+    # Número inventado: uma chance de corrigir. Se continuar, a resposta é barrada.
+    errados = numeros_inventados(pergunta, resposta, fontes)
+    if errados:
+        resposta = pedir_correcao(prompt, resposta, errados)
+        fontes = fontes_citadas(resposta, trechos)
+        errados = numeros_inventados(pergunta, resposta, fontes)
+
     # Se ele mesmo disse que não achou, não há o que conferir.
-    if NAO_ENCONTREI in rascunho or not conferir(pergunta, rascunho, fontes):
+    if NAO_ENCONTREI in resposta or errados or not conferir(pergunta, resposta, fontes):
         return {"resposta": NAO_ENCONTREI, "fontes": [], "trechos": trechos, "rascunho": rascunho}
-    return {"resposta": rascunho, "fontes": fontes, "trechos": trechos, "rascunho": rascunho}
+    return {"resposta": resposta, "fontes": fontes, "trechos": trechos, "rascunho": rascunho}
 
 
 if __name__ == "__main__":

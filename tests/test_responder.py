@@ -44,3 +44,25 @@ def test_resposta_deduzida_e_barrada(monkeypatch):
 def test_resposta_sem_fonte_e_barrada(monkeypatch):
     r = simular(monkeypatch, "Pode.", {"mesmo_assunto": True, "sustentada": True})
     assert r["resposta"] == modulo.NAO_ENCONTREI
+
+
+def simular_numeros(monkeypatch, respostas):
+    """O Qwen3 de mentira devolve uma resposta de cada vez; a conferência sempre aprova."""
+    fila = iter(respostas)
+    trecho = {"orgao": "X", "titulo": "T", "pagina": 1, "texto": "limite de 60 meses"}
+    ficha = json.dumps({"mesmo_assunto": True, "sustentada": True})
+    monkeypatch.setattr(modulo, "buscar", lambda *_: [trecho])
+    monkeypatch.setattr(
+        modulo, "perguntar_ao_modelo", lambda i, m, formato=None: ficha if formato else next(fila)
+    )
+    return modulo.responder("pergunta")
+
+
+def test_numero_inventado_e_corrigido(monkeypatch):
+    r = simular_numeros(monkeypatch, ["Até 78 meses [1].", "Até 60 meses [1]."])
+    assert r["resposta"] == "Até 60 meses [1]." and r["rascunho"] == "Até 78 meses [1]."
+
+
+def test_numero_inventado_duas_vezes_e_barrado(monkeypatch):
+    r = simular_numeros(monkeypatch, ["Até 78 meses [1].", "Até 72 meses [1]."])
+    assert r["resposta"] == modulo.NAO_ENCONTREI and r["fontes"] == []
