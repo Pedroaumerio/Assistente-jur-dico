@@ -5,9 +5,11 @@ import argparse
 from juridico_rag.indexar import COLECAO, abrir_banco, gerar_embeddings
 
 
-def buscar(pergunta: str, quantos: int = 5, contrato: str | None = None) -> list[dict]:
+def buscar(
+    pergunta: str, quantos: int = 5, contrato: str | None = None, colecao: str = COLECAO
+) -> list[dict]:
     """Devolve os pedaços mais próximos, do melhor para o pior."""
-    resultado = abrir_banco().get_collection(COLECAO).query(
+    resultado = abrir_banco().get_collection(colecao).query(
         query_embeddings=gerar_embeddings([pergunta]),
         n_results=quantos,
         where={"contrato": contrato} if contrato else None,

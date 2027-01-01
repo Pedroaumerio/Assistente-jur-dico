@@ -38,32 +38,34 @@ def abrir_banco() -> chromadb.ClientAPI:
     )
 
 
-def carregar_chunks() -> list[dict]:
+def carregar_chunks(cortar=por_clausula) -> list[dict]:
     with open("data/contratos.csv", encoding="utf-8") as arquivo:
         contratos = [c for c in csv.DictReader(arquivo) if c["arquivo"] not in FORA_DA_BASE]
     return [
         {**chunk, "orgao": contrato["orgao"]}
         for contrato in contratos
-        for chunk in por_clausula(contrato["arquivo"], ler_pdf(Path("data/raw", contrato["arquivo"])))
+        for chunk in cortar(contrato["arquivo"], ler_pdf(Path("data/raw", contrato["arquivo"])))
     ]
 
 
-def indexar() -> int:
-    chunks = carregar_chunks()
+def indexar(nome: str = COLECAO, cortar=por_clausula) -> int:
+    chunks = carregar_chunks(cortar)
     vetores = []
     for inicio in range(0, len(chunks), LOTE):
         vetores += gerar_embeddings([c["texto"] for c in chunks[inicio : inicio + LOTE]])
 
     # Recria a coleção do zero, para não sobrar pedaço de uma versão antiga.
     banco = abrir_banco()
-    if COLECAO in [c.name for c in banco.list_collections()]:
-        banco.delete_collection(COLECAO)
-    colecao = banco.create_collection(COLECAO, configuration={"hnsw": {"space": "cosine"}})
+    if nome in [c.name for c in banco.list_collections()]:
+        banco.delete_collection(nome)
+    colecao = banco.create_collection(nome, configuration={"hnsw": {"space": "cosine"}})
     colecao.add(
         ids=[f"{c['contrato']}#{i}" for i, c in enumerate(chunks)],
         embeddings=vetores,
         documents=[c["texto"] for c in chunks],
-        metadatas=[{k: v for k, v in c.items() if k != "texto"} for c in chunks],
+        metadatas=[
+            {k: v for k, v in c.items() if k != "texto" and v is not None} for c in chunks
+        ],
     )
     return colecao.count()
 
