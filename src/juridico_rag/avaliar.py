@@ -83,8 +83,11 @@ def avaliar_resposta(gold: list[dict]) -> None:
         print(f"[{item['id']}] {linhas[-1]['segundos']} s", flush=True)
 
     RESPOSTAS.parent.mkdir(parents=True, exist_ok=True)
+    # Quem não rodou agora continua no arquivo com a resposta que já tinha.
+    todas = {**antigas, **{l["id"]: l for l in linhas}}
     RESPOSTAS.write_text(
-        "".join(json.dumps(l, ensure_ascii=False) + "\n" for l in linhas), encoding="utf-8"
+        "".join(json.dumps(todas[i], ensure_ascii=False) + "\n" for i in sorted(todas)),
+        encoding="utf-8",
     )
 
     com = [l for l in linhas if l["gabarito"] is not None]
@@ -95,9 +98,9 @@ def avaliar_resposta(gold: list[dict]) -> None:
     print(f"Respostas para corrigir: {RESPOSTAS}")
 
 
-def mostrar_nota() -> None:
+def mostrar_nota(desde: int) -> None:
     """Resume a correção feita à mão."""
-    respostas = ler_jsonl(RESPOSTAS)
+    respostas = [r for r in ler_jsonl(RESPOSTAS) if r["id"] >= desde]
     for valor in ("sim", "metade", "nao", None):
         ids = [r["id"] for r in respostas if r["certo"] == valor]
         print(f"{valor or 'sem correção'}: {len(ids)}/{len(respostas)} {ids}")
@@ -106,9 +109,10 @@ def mostrar_nota() -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("parte", choices=["busca", "resposta", "nota"])
+    parser.add_argument("--desde", type=int, default=1, help="só as perguntas a partir deste id")
     args = parser.parse_args()
 
-    gold = ler_jsonl(GOLD)
+    gold = [item for item in ler_jsonl(GOLD) if item["id"] >= args.desde]
     if args.parte == "busca":
         indexar()
         indexar(COLECAO_TAMANHO, por_tamanho)
@@ -117,4 +121,4 @@ if __name__ == "__main__":
     elif args.parte == "resposta":
         avaliar_resposta(gold)
     else:
-        mostrar_nota()
+        mostrar_nota(args.desde)
