@@ -21,3 +21,14 @@ Cada pergunta do `data/gold.jsonl` tem dois campos:
   (o sistema deve recusar). Os tipos `comparacao` e `contrato_e_lei` entram com as próximas perguntas.
 
 As 34 primeiras perguntas são de desenvolvimento, porque o sistema já foi ajustado olhando para elas.
+
+## Texto das leis guardado no repositório
+Os arquivos de `data/leis/` foram salvos do site do Planalto em 01/01/2027. O site não respondeu aos
+programas, então o texto foi salvo pelo navegador. Ele é público e não tem dados pessoais.
+
+- **Lei 8.245/91:** versão compilada do próprio Planalto.
+- **Lei 14.133/2021:** versão normal, sem os trechos que a página mostra riscados.
+
+O corte (`leis.py`) tira os trechos vetados e mantém os avisos "(Vide Decreto...)", porque alguns
+valores em reais da Lei 14.133 são atualizados por decreto e o número escrito no artigo fica antigo.
+Se uma lei mudar, o arquivo precisa ser salvo de novo.
