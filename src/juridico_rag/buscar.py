@@ -2,7 +2,7 @@
 
 import argparse
 
-from juridico_rag.indexar import COLECAO, abrir_banco, gerar_embeddings
+from juridico_rag.indexar import COLECAO, COLECAO_LEIS, abrir_banco, gerar_embeddings
 
 
 def buscar(
@@ -27,9 +27,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("pergunta")
     parser.add_argument("--contrato", help="nome do arquivo, para buscar só nele")
+    parser.add_argument("--leis", action="store_true", help="busca nas leis, e não nos contratos")
     parser.add_argument("--quantos", type=int, default=5)
     args = parser.parse_args()
 
-    for r in buscar(args.pergunta, args.quantos, args.contrato):
-        print(f"{r['nota']:.2f}  {r['orgao']}, pág. {r['pagina']} | {r['titulo'][:70]}")
+    colecao = COLECAO_LEIS if args.leis else COLECAO
+    for r in buscar(args.pergunta, args.quantos, args.contrato, colecao):
+        onde = f"art. {r['artigo']}" if args.leis else f"{r['orgao']}, pág. {r['pagina']}"
+        print(f"{r['nota']:.2f}  {onde} | {r['titulo'][:70]}")
         print(f"      {' '.join(r['texto'].split())[:220]}\n")

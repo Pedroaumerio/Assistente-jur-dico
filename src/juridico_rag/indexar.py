@@ -9,10 +9,12 @@ import ollama
 
 from juridico_rag.chunking import por_clausula
 from juridico_rag.ingestao import ler_pdf
+from juridico_rag.leis import carregar_leis
 
 MODELO = "bge-m3"
 PASTA_BANCO = "data/chroma"
 COLECAO = "contratos"
+COLECAO_LEIS = "leis"  # separada, para um artigo nunca tomar o lugar de uma cláusula
 LOTE = 32  # pedaços enviados ao modelo de cada vez
 
 # Contratos que o verificar.py apontou e que, olhando o PDF, ainda não dá para usar.
@@ -42,14 +44,13 @@ def carregar_chunks(cortar=por_clausula) -> list[dict]:
     with open("data/contratos.csv", encoding="utf-8") as arquivo:
         contratos = [c for c in csv.DictReader(arquivo) if c["arquivo"] not in FORA_DA_BASE]
     return [
-        {**chunk, "orgao": contrato["orgao"]}
+        {**chunk, "corpus": "contrato", "orgao": contrato["orgao"]}
         for contrato in contratos
         for chunk in cortar(contrato["arquivo"], ler_pdf(Path("data/raw", contrato["arquivo"])))
     ]
 
 
-def indexar(nome: str = COLECAO, cortar=por_clausula) -> int:
-    chunks = carregar_chunks(cortar)
+def guardar(nome: str, chunks: list[dict]) -> int:
     vetores = []
     for inicio in range(0, len(chunks), LOTE):
         vetores += gerar_embeddings([c["texto"] for c in chunks[inicio : inicio + LOTE]])
@@ -60,7 +61,7 @@ def indexar(nome: str = COLECAO, cortar=por_clausula) -> int:
         banco.delete_collection(nome)
     colecao = banco.create_collection(nome, configuration={"hnsw": {"space": "cosine"}})
     colecao.add(
-        ids=[f"{c['contrato']}#{i}" for i, c in enumerate(chunks)],
+        ids=[f"{c.get('contrato') or c['documento']}#{i}" for i, c in enumerate(chunks)],
         embeddings=vetores,
         documents=[c["texto"] for c in chunks],
         metadatas=[
@@ -70,7 +71,16 @@ def indexar(nome: str = COLECAO, cortar=por_clausula) -> int:
     return colecao.count()
 
 
+def indexar(nome: str = COLECAO, cortar=por_clausula) -> int:
+    return guardar(nome, carregar_chunks(cortar))
+
+
+def indexar_leis() -> int:
+    return guardar(COLECAO_LEIS, carregar_leis())
+
+
 if __name__ == "__main__":
     inicio = time.perf_counter()
-    total = indexar()
-    print(f"{total} pedaços guardados em {time.perf_counter() - inicio:.0f} s")
+    contratos, leis = indexar(), indexar_leis()
+    segundos = time.perf_counter() - inicio
+    print(f"{contratos} pedaços de contratos e {leis} de leis guardados em {segundos:.0f} s")
