@@ -21,6 +21,14 @@ def test_ids_sem_repetir():
     assert len(ids) == len(set(ids))
 
 
+def test_conjunto_e_tipo_combinam_com_as_fontes():
+    for item in GOLD:
+        assert item["conjunto"] in {"desenvolvimento", "teste_final"}, item["id"]
+        clausulas = {fonte["clausula"] for fonte in item["fontes"]}
+        esperado = ("sem_resposta", "simples", "varias_clausulas")[min(len(clausulas), 2)]
+        assert item["tipo"] == esperado, item["id"]
+
+
 @pytest.mark.parametrize("item", GOLD, ids=lambda item: str(item["id"]))
 def test_gabarito_existe_no_contrato(item):
     # Sem resposta no contrato = sem fonte. Com resposta = pelo menos uma fonte.

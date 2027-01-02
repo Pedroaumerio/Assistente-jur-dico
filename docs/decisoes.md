@@ -1,0 +1,23 @@
+# Decisões do projeto
+
+## Contratos reais, e não sintéticos
+A base usa contratos públicos de locação, baixados do PNCP. Eles trazem problemas que um contrato
+inventado não teria: PDF escaneado, erro de digitação, numeração irregular. Contratos fictícios
+entram só em testes que os reais não cobrem, como injeção de prompt, e sempre marcados como fictícios.
+
+**Custo da escolha:** o gabarito precisa ser escrito e conferido à mão.
+
+## Lei do Inquilinato e Lei de Licitações, e não o CDC
+Nos contratos da base, um órgão público aluga um imóvel, o que em geral não é relação de consumo. Por
+isso a base de leis começa pela Lei 8.245/91 (locação) e pela Lei 14.133/2021 (contratos públicos). O
+CDC só entra se o projeto incluir contratos de consumo.
+
+## Perguntas de desenvolvimento separadas do teste final
+Cada pergunta do `data/gold.jsonl` tem dois campos:
+
+- `conjunto`: `desenvolvimento` (pode ser usada para ajustar o sistema) ou `teste_final` (medida uma
+  vez só, no fim).
+- `tipo`: `simples` (uma cláusula), `varias_clausulas` (precisa juntar cláusulas) ou `sem_resposta`
+  (o sistema deve recusar). Os tipos `comparacao` e `contrato_e_lei` entram com as próximas perguntas.
+
+As 34 primeiras perguntas são de desenvolvimento, porque o sistema já foi ajustado olhando para elas.
