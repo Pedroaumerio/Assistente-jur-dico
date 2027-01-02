@@ -4,12 +4,14 @@ import argparse
 import json
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from juridico_rag.buscar import buscar
 from juridico_rag.chunking import por_tamanho
-from juridico_rag.indexar import COLECAO, indexar
+from juridico_rag.indexar import indexar
 from juridico_rag.responder import NAO_ENCONTREI, responder
+from juridico_rag.separar import buscar_por_assunto
 
 GOLD = Path("data/gold.jsonl")
 RESPOSTAS = Path("data/avaliacao/respostas.jsonl")
@@ -39,19 +41,21 @@ def posicao_completa(item: dict, trechos: list[dict]) -> int | None:
     return None if None in posicoes else max(posicoes)
 
 
-def avaliar_busca(gold: list[dict], colecao: str) -> None:
+def avaliar_busca(gold: list[dict], nome: str, procurar: Callable[[str, str], list[dict]]) -> None:
     # Pergunta sem resposta no contrato não tem trecho certo para achar.
     itens = [item for item in gold if item["fontes"]]
     posicoes, letras = {}, 0
     for item in itens:
-        trechos = buscar(item["pergunta"], QUANTOS, item["contrato"], colecao)
+        trechos = procurar(item["pergunta"], item["contrato"])
         posicoes[item["id"]] = posicao_completa(item, trechos)
         letras += sum(len(t["texto"]) for t in trechos)
 
-    print(f"\n{colecao} ({len(itens)} perguntas com resposta)")
+    print(f"\n{nome} ({len(itens)} perguntas com resposta)")
     for limite in (1, 3, 5):
         acertos = sum(p is not None and p <= limite for p in posicoes.values())
         print(f"  tudo nos {limite} primeiros: {acertos}/{len(itens)} ({acertos / len(itens):.0%})")
+    lidos = sum(p is not None for p in posicoes.values())
+    print(f"  tudo nos trechos lidos: {lidos}/{len(itens)} ({lidos / len(itens):.0%})")
     print(f"  letras lidas por pergunta: {letras / len(itens):.0f}")
     print(f"  posições: {posicoes}")
 
@@ -116,8 +120,9 @@ if __name__ == "__main__":
     if args.parte == "busca":
         indexar()
         indexar(COLECAO_TAMANHO, por_tamanho)
-        avaliar_busca(gold, COLECAO)
-        avaliar_busca(gold, COLECAO_TAMANHO)
+        avaliar_busca(gold, "por tamanho", lambda p, c: buscar(p, QUANTOS, c, COLECAO_TAMANHO))
+        avaliar_busca(gold, "por cláusula", lambda p, c: buscar(p, QUANTOS, c))
+        avaliar_busca(gold, "por cláusula, dividindo a pergunta", lambda p, c: buscar_por_assunto(p, QUANTOS, c))
     elif args.parte == "resposta":
         avaliar_resposta(gold)
     else:

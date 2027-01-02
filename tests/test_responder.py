@@ -22,7 +22,7 @@ def test_sem_citacao():
 
 def simular(monkeypatch, rascunho, ficha):
     """Troca a busca e o Qwen3 por respostas prontas, para testar só as decisões."""
-    monkeypatch.setattr(modulo, "buscar", lambda *_: [{"orgao": "X", "titulo": "T", "pagina": 1, "texto": "a"}])
+    monkeypatch.setattr(modulo, "buscar_por_assunto", lambda *_: [{"orgao": "X", "titulo": "T", "pagina": 1, "texto": "a"}])
     monkeypatch.setattr(
         modulo,
         "perguntar_ao_modelo",
@@ -51,7 +51,7 @@ def simular_numeros(monkeypatch, respostas):
     fila = iter(respostas)
     trecho = {"orgao": "X", "titulo": "T", "pagina": 1, "texto": "limite de 60 meses"}
     ficha = json.dumps({"mesmo_assunto": True, "sustentada": True})
-    monkeypatch.setattr(modulo, "buscar", lambda *_: [trecho])
+    monkeypatch.setattr(modulo, "buscar_por_assunto", lambda *_: [trecho])
     monkeypatch.setattr(
         modulo, "perguntar_ao_modelo", lambda i, m, formato=None: ficha if formato else next(fila)
     )

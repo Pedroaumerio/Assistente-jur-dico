@@ -4,12 +4,10 @@ import argparse
 import json
 import re
 
-import ollama
-
-from juridico_rag.buscar import buscar
+from juridico_rag.modelo import perguntar_ao_modelo
 from juridico_rag.numeros import numeros_sem_origem
+from juridico_rag.separar import buscar_por_assunto
 
-MODELO = "qwen3:8b"
 NAO_ENCONTREI = "Não encontrei essa informação nos contratos."
 
 INSTRUCOES = f"""Você responde perguntas sobre contratos de locação, em português simples.
@@ -62,20 +60,6 @@ def fontes_citadas(resposta: str, trechos: list[dict]) -> list[tuple[int, dict]]
     return [(n, trechos[n - 1]) for n in sorted(numeros) if 1 <= n <= len(trechos)]
 
 
-def perguntar_ao_modelo(instrucoes: str, mensagem: str, formato: dict | None = None) -> str:
-    return ollama.chat(
-        model=MODELO,
-        messages=[
-            {"role": "system", "content": instrucoes},
-            {"role": "user", "content": mensagem},
-        ],
-        think=False,
-        format=formato,
-        # temperature 0: menos criatividade. num_ctx: espaço para caberem os trechos.
-        options={"temperature": 0, "num_ctx": 8192},
-    ).message.content.strip()
-
-
 def conferir(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> bool:
     """Segunda leitura: o trecho citado diz mesmo isso?"""
     if not fontes:
@@ -101,7 +85,7 @@ def pedir_correcao(prompt: str, resposta: str, errados: list[str]) -> str:
 
 
 def responder(pergunta: str, contrato: str | None = None, quantos: int = 5) -> dict:
-    trechos = buscar(pergunta, quantos, contrato)
+    trechos = buscar_por_assunto(pergunta, quantos, contrato)
     prompt = montar_prompt(pergunta, trechos)
     rascunho = resposta = perguntar_ao_modelo(INSTRUCOES, prompt)
     fontes = fontes_citadas(resposta, trechos)
