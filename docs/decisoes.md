@@ -32,3 +32,16 @@ programas, então o texto foi salvo pelo navegador. Ele é público e não tem d
 O corte (`leis.py`) tira os trechos vetados e mantém os avisos "(Vide Decreto...)", porque alguns
 valores em reais da Lei 14.133 são atualizados por decreto e o número escrito no artigo fica antigo.
 Se uma lei mudar, o arquivo precisa ser salvo de novo.
+
+## A lei é copiada, e não explicada pelo modelo
+Ao explicar artigos com outras palavras, o Qwen3 perdia condições, como "desde que autorizadas" no art. 35
+da Lei 8.245/91. Agora ele só escolhe as linhas, e o código copia o texto exato. Contrato e lei são
+respondidos em separado e juntados no fim, com citações diferentes: `[1]` é contrato e `[L1]` é lei.
+
+## A lei só entra quando a pergunta fala em lei
+- **Decidido por regra no código:** o Qwen3 acertou o lugar certo em 4 de 8 perguntas de teste.
+- **Sem consulta automática à lei quando o contrato não responde:** nesse modo, ele inventou que a lei
+  permitiria festa no imóvel.
+- **Busca com duas versões da pergunta**, a original e uma em termos jurídicos. Em 12 perguntas de teste,
+  o artigo certo veio entre os trechos lidos em 11 só com a original (5 trechos) e em 12 com as duas
+  (6 trechos).

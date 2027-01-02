@@ -10,7 +10,7 @@ from pathlib import Path
 from juridico_rag.buscar import buscar
 from juridico_rag.chunking import por_tamanho
 from juridico_rag.indexar import indexar
-from juridico_rag.responder import NAO_ENCONTREI, responder
+from juridico_rag.responder import responder
 from juridico_rag.separar import buscar_por_assunto
 
 GOLD = Path("data/gold.jsonl")
@@ -75,7 +75,7 @@ def avaliar_resposta(gold: list[dict]) -> None:
             "resposta": r["resposta"],
             # O primeiro rascunho, quando ele foi barrado ou corrigido.
             "rascunho": r["rascunho"] if r["rascunho"] != r["resposta"] else None,
-            "recusou": NAO_ENCONTREI in r["resposta"],
+            "recusou": not r["fontes"],
             "busca_achou": posicao_completa(item, r["trechos"]) is not None if item["fontes"] else None,
             "citou_certo": posicao_completa(item, [t for _, t in r["fontes"]]) is not None
             if item["fontes"]

@@ -52,7 +52,7 @@ def contas_certas(resposta: str, conhecidos: set[Decimal]) -> set[Decimal]:
 
 def numeros_sem_origem(resposta: str, pergunta: str, trechos: list[str]) -> list[str]:
     """Números da resposta que não estão nos trechos, nem na pergunta, nem saem de uma conta certa."""
-    resposta = re.sub(r"\[[\d,\s]+\]", "", resposta)  # [1] é citação, não número do contrato
+    resposta = re.sub(r"\[L?\d[L\d.,\s]*\]", "", resposta)  # [1] é citação, não número do contrato
     fonte = "\n".join([pergunta, *trechos])
     conhecidos = numeros(fonte) | numeros_por_extenso(fonte)
     conhecidos |= contas_certas(resposta, conhecidos)

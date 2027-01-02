@@ -8,7 +8,7 @@ TRECHOS = [{"orgao": "A"}, {"orgao": "B"}, {"orgao": "C"}]
 
 def test_fontes_citadas_sem_repetir_e_em_ordem():
     fontes = fontes_citadas("Aviso de 30 dias [3]. Sem multa [1, 3].", TRECHOS)
-    assert [n for n, _ in fontes] == [1, 3]
+    assert [n for n, _ in fontes] == ["1", "3"]
     assert fontes[0][1]["orgao"] == "A"
 
 
@@ -66,3 +66,25 @@ def test_numero_inventado_e_corrigido(monkeypatch):
 def test_numero_inventado_duas_vezes_e_barrado(monkeypatch):
     r = simular_numeros(monkeypatch, ["Até 78 meses [1].", "Até 72 meses [1]."])
     assert r["resposta"] == modulo.NAO_ENCONTREI and r["fontes"] == []
+
+
+def test_tira_so_a_frase_com_fonte_inventada():
+    resposta = "Não recebe de volta [3]. Além disso, paga a manutenção [12.8]."
+    assert modulo.tirar_sem_fonte(resposta, TRECHOS) == "Não recebe de volta [3]."
+    assert modulo.tirar_sem_fonte("Vale até 1.500 reais [1]. Sem multa.", TRECHOS) == (
+        "Vale até 1.500 reais [1]. Sem multa."
+    )
+
+
+def test_contrato_e_lei_ficam_separados(monkeypatch):
+    contrato = {"resposta": "Renuncia [1].", "fontes": [("1", {})], "trechos": [{}], "rascunho": "r"}
+    lei = {"resposta": "Lei X [L1]:\nArt. 1º", "fontes": [("L1", {})], "trechos": [{}], "rascunho": "r"}
+    monkeypatch.setattr(modulo, "planejar", lambda p: {"tema": "multa", "pergunta_juridica": p})
+    monkeypatch.setattr(modulo, "buscar", lambda *_: [])
+    monkeypatch.setattr(modulo, "buscar_na_lei", lambda *_: [])
+    monkeypatch.setattr(modulo, "responder_com_contrato", lambda *_: contrato)
+    monkeypatch.setattr(modulo, "responder_com_lei", lambda *_: lei)
+    r = modulo.responder("A multa do contrato respeita a lei?")
+    assert r["resposta"].startswith("No contrato: Renuncia [1].\n\nNa lei: Lei X [L1]:")
+    assert r["resposta"].endswith(modulo.AVISO)
+    assert [n for n, _ in r["fontes"]] == ["1", "L1"]

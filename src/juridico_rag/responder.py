@@ -1,14 +1,19 @@
-"""RAG completo: busca os trechos, pede uma resposta com a fonte e confere se ela está no contrato."""
+"""RAG completo: busca os trechos, pede uma resposta com a fonte e confere se ela está mesmo lá."""
 
 import argparse
 import json
 import re
 
+from juridico_rag.buscar import buscar
+from juridico_rag.citar_lei import citar, escolher_linhas
 from juridico_rag.modelo import perguntar_ao_modelo
 from juridico_rag.numeros import numeros_sem_origem
+from juridico_rag.planejar import buscar_na_lei, onde_procurar, planejar
 from juridico_rag.separar import buscar_por_assunto
 
 NAO_ENCONTREI = "Não encontrei essa informação nos contratos."
+NAO_ENCONTREI_NA_LEI = "Não encontrei essa informação nas leis consultadas."
+AVISO = "Estes são os textos do contrato e da lei. A conclusão jurídica cabe ao advogado."
 
 INSTRUCOES = f"""Você responde perguntas sobre contratos de locação, em português simples.
 
@@ -45,22 +50,38 @@ FICHA = {
 }
 
 
+def codigo(numero: int, trecho: dict) -> str:
+    """[1] é trecho de contrato e [L1] é trecho de lei, para um nunca ser confundido com o outro."""
+    return f"L{numero}" if trecho.get("corpus") == "lei" else str(numero)
+
+
+def descrever(trecho: dict) -> str:
+    if trecho.get("corpus") == "lei":
+        return f"{trecho['titulo']} | art. {trecho['artigo']}"
+    return f"Órgão: {trecho['orgao']} | {trecho['titulo']} | página {trecho['pagina']}"
+
+
 def montar_prompt(pergunta: str, trechos: list[dict]) -> str:
     blocos = [
-        f"[{i}] Órgão: {t['orgao']} | {t['titulo']} | página {t['pagina']}\n{t['texto']}"
+        f"[{codigo(i, t)}] {descrever(t)}\n{t['texto']}"
         for i, t in enumerate(trechos, start=1)
     ]
     return "TRECHOS:\n\n" + "\n\n".join(blocos) + f"\n\nPERGUNTA: {pergunta}"
 
 
-def fontes_citadas(resposta: str, trechos: list[dict]) -> list[tuple[int, dict]]:
-    """Troca cada [n] da resposta pelo trecho real. Número que não existe é ignorado."""
-    grupos = re.findall(r"\[([\d,\s]+)\]", resposta)
-    numeros = {int(n) for grupo in grupos for n in re.findall(r"\d+", grupo)}
-    return [(n, trechos[n - 1]) for n in sorted(numeros) if 1 <= n <= len(trechos)]
+def citacoes(resposta: str) -> list[str]:
+    """Os códigos entre colchetes: "[1, 3] e [L2]" vira 1, 3 e L2."""
+    grupos = re.findall(r"\[(L?\d[L\d.,\s]*)\]", resposta)
+    return list(dict.fromkeys(c for g in grupos for c in re.split(r"[,\s]+", g) if c))
 
 
-def conferir(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> bool:
+def fontes_citadas(resposta: str, trechos: list[dict]) -> list[tuple[str, dict]]:
+    """Troca cada código da resposta pelo trecho real. Código que não existe é ignorado."""
+    citados = citacoes(resposta)
+    return [(codigo(n, t), t) for n, t in enumerate(trechos, start=1) if codigo(n, t) in citados]
+
+
+def conferir(pergunta: str, resposta: str, fontes: list[tuple[str, dict]]) -> bool:
     """Segunda leitura: o trecho citado diz mesmo isso?"""
     if not fontes:
         return False  # sem fonte não há o que conferir
@@ -70,12 +91,20 @@ def conferir(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> bo
     return ficha["mesmo_assunto"] and ficha["sustentada"]
 
 
-def numeros_inventados(pergunta: str, resposta: str, fontes: list[tuple[int, dict]]) -> list[str]:
-    return numeros_sem_origem(resposta, pergunta, [t["texto"] for _, t in fontes])
+def tirar_sem_fonte(resposta: str, trechos: list[dict]) -> str:
+    """Tira as frases em que todas as citações são inventadas. O resto da resposta continua."""
+    existentes = {codigo(n, t) for n, t in enumerate(trechos, start=1)}
+    frases = re.split(r"(?<=\]\.)\s+|(?<=\.)\s+(?=[A-ZÀ-Ú])|\n+", resposta)
+    boas = [f for f in frases if not citacoes(f) or existentes & set(citacoes(f))]
+    return resposta if len(boas) == len(frases) else " ".join(boas)
+
+
+def numeros_inventados(pergunta: str, resposta: str, fontes: list[tuple[str, dict]]) -> list[str]:
+    return numeros_sem_origem(resposta, pergunta, [f"{t['titulo']}\n{t['texto']}" for _, t in fontes])
 
 
 def pedir_correcao(prompt: str, resposta: str, errados: list[str]) -> str:
-    """Devolve a resposta ao modelo, dizendo quais números não estão no contrato."""
+    """Devolve a resposta ao modelo, dizendo quais números não estão nos trechos."""
     aviso = (
         f"{prompt}\n\nSUA RESPOSTA ANTERIOR: {resposta}\n\n"
         f"ERRO: estes números não estão nos trechos que você citou: {'; '.join(errados)}.\n"
@@ -84,23 +113,60 @@ def pedir_correcao(prompt: str, resposta: str, errados: list[str]) -> str:
     return perguntar_ao_modelo(INSTRUCOES, aviso)
 
 
-def responder(pergunta: str, contrato: str | None = None, quantos: int = 5) -> dict:
-    trechos = buscar_por_assunto(pergunta, quantos, contrato)
+def responder_com_contrato(pergunta: str, trechos: list[dict]) -> dict:
     prompt = montar_prompt(pergunta, trechos)
-    rascunho = resposta = perguntar_ao_modelo(INSTRUCOES, prompt)
+    rascunho = perguntar_ao_modelo(INSTRUCOES, prompt)
+    resposta = tirar_sem_fonte(rascunho, trechos)
     fontes = fontes_citadas(resposta, trechos)
 
     # Número inventado: uma chance de corrigir. Se continuar, a resposta é barrada.
     errados = numeros_inventados(pergunta, resposta, fontes)
     if errados:
-        resposta = pedir_correcao(prompt, resposta, errados)
+        resposta = tirar_sem_fonte(pedir_correcao(prompt, resposta, errados), trechos)
         fontes = fontes_citadas(resposta, trechos)
         errados = numeros_inventados(pergunta, resposta, fontes)
 
     # Se ele mesmo disse que não achou, não há o que conferir.
     if NAO_ENCONTREI in resposta or errados or not conferir(pergunta, resposta, fontes):
-        return {"resposta": NAO_ENCONTREI, "fontes": [], "trechos": trechos, "rascunho": rascunho}
+        resposta, fontes = NAO_ENCONTREI, []
     return {"resposta": resposta, "fontes": fontes, "trechos": trechos, "rascunho": rascunho}
+
+
+def responder_com_lei(pergunta: str, trechos: list[dict]) -> dict:
+    """Aqui o modelo não escreve nada: só escolhe as linhas, que são copiadas da lei."""
+    texto, fontes = citar(trechos, escolher_linhas(pergunta, trechos))
+    resposta = texto
+    if not conferir(pergunta, texto, fontes):
+        resposta, fontes = NAO_ENCONTREI_NA_LEI, []
+    return {"resposta": resposta, "fontes": fontes, "trechos": trechos, "rascunho": texto}
+
+
+def juntar_respostas(contrato: dict, lei: dict) -> dict:
+    """Cada parte foi escrita sem ver a outra, então uma não se mistura com a outra."""
+    return {
+        "resposta": f"No contrato: {contrato['resposta']}\n\nNa lei: {lei['resposta']}\n\n{AVISO}",
+        "fontes": contrato["fontes"] + lei["fontes"],
+        "trechos": contrato["trechos"] + lei["trechos"],
+        "rascunho": f"No contrato: {contrato['rascunho']}\n\nNa lei: {lei['rascunho']}",
+    }
+
+
+def responder(pergunta: str, contrato: str | None = None, quantos: int = 5) -> dict:
+    onde = onde_procurar(pergunta)
+    if onde == "contrato":
+        return responder_com_contrato(pergunta, buscar_por_assunto(pergunta, quantos, contrato))
+
+    plano = planejar(pergunta)
+    if onde == "lei":
+        return responder_com_lei(pergunta, buscar_na_lei(pergunta, plano["pergunta_juridica"]))
+
+    # "A multa respeita a lei?" vira uma pergunta para cada lado, sem pedir um parecer ao modelo.
+    no_contrato = f"O que o contrato prevê sobre {plano['tema']}?"
+    na_lei = f"O que a lei prevê sobre {plano['tema']}?"
+    return juntar_respostas(
+        responder_com_contrato(no_contrato, buscar(no_contrato, quantos, contrato)),
+        responder_com_lei(na_lei, buscar_na_lei(na_lei, plano["pergunta_juridica"])),
+    )
 
 
 if __name__ == "__main__":
@@ -114,4 +180,4 @@ if __name__ == "__main__":
     if r["fontes"]:
         print("\nFontes:")
         for n, t in r["fontes"]:
-            print(f"  [{n}] {t['orgao']}, {t['titulo'][:60]}, pág. {t['pagina']}")
+            print(f"  [{n}] {descrever(t)}")
